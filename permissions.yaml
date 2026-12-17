@@ -1,0 +1,159 @@
+# Policy: the ONLY place that decides what each external agent may do.
+# The AI never reads or changes this. It is enforced in the agent (before the
+# brain and at every tool call) and again by the Company API through X-Scope.
+#
+# api_key_sha256: sha256 of the caller's API key (never the raw key).
+#   New key:  python -m app.keys SUPPLIER   -> put the hash line in .env
+# bound:      values tied to the caller's identity, NEVER taken from the message.
+# tools:      tool -> rule. A tool not listed here does not exist for that caller.
+#   row_filter: bound keys sent as the API scope (only rows of that customer/supplier/gateway)
+#   columns:    only these columns are returned
+#   mask:       columns shown as ****1234
+#   approval:   true -> waits for a human (task state INPUT_REQUIRED)
+
+callers:
+  # Login: every caller uses OAuth 2.0 (Keycloak client of the same name, client-credentials flow)
+  # unless it lists "auth". API keys (api_key_sha256) only work where auth includes api_key.
+  # ---- internal staff agent: everything; refunds need a human ----
+  staff-agent:
+    org: internal
+    api_key_sha256: "${STAFF_KEY_SHA256}"
+    tools:
+      list_categories: {}
+      list_suppliers: {}
+      list_warehouses: {}
+      list_products: {}
+      check_inventory: {}
+      list_employees: {}
+      get_customer: {}
+      list_addresses: {}
+      list_coupons: {}
+      list_orders: {}
+      list_order_items: {}
+      list_payment_gateways: {}
+      list_payments: {}
+      list_refunds: {}
+      list_invoices: {}
+      list_shipments: {}
+      list_returns: {}
+      list_purchase_orders: {}
+      list_purchase_order_items: {}
+      list_support_tickets: {}
+      create_purchase_order: {}
+      update_order_status: {}
+      create_support_ticket: {}
+      request_return: {}
+      update_payment_status: {}
+      refund_payment: { approval: true }
+      company_procedure: {}
+      start_customer_signup: {}     # account is created only after the emailed code is verified
+      verify_customer_signup: {}
+
+  # ---- supplier: stock + its own products and purchase orders ----
+  supplier-agent:
+    org: acme-supplies
+    api_key_sha256: "${SUPPLIER_KEY_SHA256}"
+    bound: { supplier_id: 1 }
+    tools:
+      list_warehouses:   { columns: [id, code, city] }
+      check_inventory:   {}
+      list_products:     { row_filter: [supplier_id], columns: [id, sku, name, cost, active] }
+      list_purchase_orders:      { row_filter: [supplier_id] }
+      list_purchase_order_items: { row_filter: [supplier_id] }
+      create_purchase_order:     { row_filter: [supplier_id], approval: true }   # a human signs off
+
+  # ---- payment gateway: only its own transactions ----
+  payment-gateway-agent:
+    org: paygate
+    api_key_sha256: "${PAYGATE_KEY_SHA256}"
+    bound: { gateway: paygate }
+    tools:
+      get_customer:          { row_filter: [gateway], columns: [id] }
+      list_payments:         { row_filter: [gateway] }
+      list_refunds:          { row_filter: [gateway] }
+      list_invoices:         { row_filter: [gateway], columns: [id, order_id, number, amount, tax, status] }
+      update_payment_status: { row_filter: [gateway] }
+
+  # ---- customer support bot: one customer's data, read only ----
+  support-bot:
+    org: internal-support
+    api_key_sha256: "${SUPPORT_KEY_SHA256}"
+    bound: { customer_id: 101 }
+    tools:
+      list_products:        { columns: [id, sku, name, price, active] }
+      get_customer:         { row_filter: [customer_id], mask: [phone, email] }
+      list_addresses:       { row_filter: [customer_id] }
+      list_orders:          { row_filter: [customer_id] }
+      list_order_items:     { row_filter: [customer_id] }
+      list_payments:        { row_filter: [customer_id], columns: [id, order_id, amount, currency, card_brand, card_last4, status, created_at] }
+      list_refunds:         { row_filter: [customer_id] }
+      list_invoices:        { row_filter: [customer_id] }
+      list_shipments:       { row_filter: [customer_id] }
+      list_returns:         { row_filter: [customer_id] }
+      list_support_tickets: { row_filter: [customer_id], columns: [id, order_id, subject, status, priority, created_at] }
+      company_procedure:    {}
+
+  # ---- ChatGPT (Custom GPT Action over A2A): read-only staff view ----
+  # Answers go to OpenAI, so personal contact details are masked and no writes are allowed.
+  chatgpt-gpt:
+    org: chatgpt
+    # ChatGPT Actions cannot do the OAuth client-credentials flow, so this one caller keeps a key.
+    auth: [oauth, api_key]
+    api_key_sha256: "${CHATGPT_KEY_SHA256}"
+    tools:
+      list_categories: {}
+      list_suppliers: { mask: [phone, email] }
+      list_warehouses: {}
+      list_products: {}
+      check_inventory: {}
+      list_employees: { mask: [email] }
+      get_customer: { mask: [phone, email] }
+      list_addresses: { columns: [id, customer_id, type, city, country] }
+      list_coupons: {}
+      list_orders: {}
+      list_order_items: {}
+      list_payment_gateways: {}
+      list_payments: {}
+      list_refunds: {}
+      list_invoices: {}
+      list_shipments: {}
+      list_returns: {}
+      list_purchase_orders: {}
+      list_purchase_order_items: {}
+      list_support_tickets: {}
+      company_procedure: {}
+
+  # Google Gemini CLI as an outside A2A client: read-only, contact details masked.
+  gemini-cli:
+    org: gemini-cli
+    api_key_sha256: "${GEMINI_CLI_KEY_SHA256}"
+    tools:
+      list_categories: {}
+      list_suppliers: { mask: [phone, email] }
+      list_warehouses: {}
+      list_products: {}
+      check_inventory: {}
+      list_employees: { mask: [email] }
+      get_customer: { mask: [phone, email] }
+      list_addresses: { columns: [id, customer_id, type, city, country] }
+      list_coupons: {}
+      list_orders: {}
+      list_order_items: {}
+      list_payment_gateways: {}
+      list_payments: {}
+      list_refunds: {}
+      list_invoices: {}
+      list_shipments: {}
+      list_returns: {}
+      list_purchase_orders: {}
+      list_purchase_order_items: {}
+      list_support_tickets: {}
+      company_procedure: {}
+      # self sign-up for a new customer: verified by an emailed one-time code (company_api/signup.py)
+      start_customer_signup: {}
+      verify_customer_signup: {}
+
+# Fields that may never leave the system to a given org, whatever a tool returns.
+egress_block:
+  acme-supplies: [phone, email, card_last4, price]
+  paygate: [phone, email]

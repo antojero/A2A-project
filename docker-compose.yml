@@ -1,0 +1,96 @@
+# Production stack. See deploy/DEPLOY.md. Only Caddy publishes ports (80/443, automatic HTTPS).
+# Postgres, Keycloak, the Company API and the admin app are reachable inside this network only
+# (admin: from the server itself via 127.0.0.1:8002).
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./deploy/postgres-init.sh:/docker-entrypoint-initdb.d/10-keycloak.sh:ro
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 10s, retries: 10 }
+    restart: unless-stopped
+
+  migrate:                # one-off: roles, company database, row-level security (safe to re-run)
+    build: .
+    command: python -m company_api.db_setup
+    env_file: .env
+    environment:
+      COMPANY_DATABASE_URL: postgresql://company_api:${COMPANY_DB_PASSWORD:?}@postgres:5432/company_a2a
+      COMPANY_DB_ADMIN_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: "no"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: start
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_HTTP_ENABLED: "true"            # plain HTTP only inside this private network
+      KC_HOSTNAME: http://keycloak:8080  # token issuer; partners never call Keycloak directly
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: kcadmin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 15s
+      retries: 20
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: unless-stopped
+
+  keycloak-setup:         # one-off: realm + one OAuth client per partner -> ./secrets/oauth_clients.txt
+    build: .
+    command: python scripts/keycloak_setup.py
+    env_file: .env
+    environment: { KEYCLOAK_INTERNAL_URL: "http://keycloak:8080" }
+    volumes: ["./secrets:/srv/secrets"]
+    depends_on: { keycloak: { condition: service_healthy } }
+    restart: "no"
+
+  company-api:
+    build: .
+    command: uvicorn company_api.main:app --host 0.0.0.0 --port 8001 --proxy-headers
+    env_file: .env
+    environment:
+      COMPANY_DATABASE_URL: postgresql://company_api:${COMPANY_DB_PASSWORD}@postgres:5432/company_a2a
+    volumes: ["./data:/srv/data"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/healthz', timeout=4)"]
+      interval: 15s
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+
+  agent:
+    build: .
+    env_file: .env
+    environment:
+      COMPANY_API_URL: http://company-api:8001
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      OAUTH_ISSUER: http://keycloak:8080/realms/company
+      ADMIN_HOST: 0.0.0.0              # inside the container; published to the server's loopback only
+      TRUST_PROXY_HEADERS: "1"         # client IP comes from Caddy's X-Forwarded-For
+    ports: ["127.0.0.1:8002:8002"]
+    volumes: ["./data:/srv/data"]
+    depends_on:
+      company-api: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    restart: unless-stopped
+
+  caddy:                  # the ONLY public entry: HTTPS with automatic Let's Encrypt certificates
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN:?set DOMAIN in .env, e.g. agent.yourcompany.com}" }
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [agent]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  caddy_data:

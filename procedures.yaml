@@ -1,0 +1,32 @@
+# Approved answers the agent gives about company procedures (tool: company_procedure).
+# The agent quotes these; it does not invent procedures. EDIT THE TEXT to match your
+# real policies, and replace the terms/privacy summary with your real documents.
+terms_version: "2026-12"
+
+procedures:
+  create_account: |
+    How to open a customer account (takes about 2 minutes):
+    1. Tell us your full name and your email address. A phone number is optional.
+    2. Accept our Terms of Service and Privacy Policy (version 2026-12). In short: we use your
+       name, email and phone only to run your account and your orders, we do not sell your data,
+       and you can ask us to delete your account at any time.
+    3. We email you a 6-digit code. It is valid for 10 minutes, and 5 wrong tries cancel it.
+    4. Send the code back together with your email address. Entering the code is your
+       confirmation that you accept the terms. Your account is created and you get your
+       customer number.
+    One account per email address. We never ask for passwords, card numbers or ID documents in chat.
+
+  returns: |
+    Returns: you can return an item within 30 days of delivery. Give your order number and the
+    item, and the reason. A return request is reviewed by our team; refunds go back to the
+    original payment method after the item is received.
+
+  support: |
+    Support: describe the problem and, if it is about an order, the order number. We open a
+    support ticket and reply by email. Urgent issues (payment taken twice, wrong delivery
+    address) are handled first.
+
+  privacy: |
+    Your data: we keep your name, email, phone, addresses and order history to run your account.
+    You can ask for a copy of your data or for your account to be deleted through support.
+    Agents and partners only see the fields they need; contact details are masked for most of them.

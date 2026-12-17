@@ -1,0 +1,35 @@
+# ---- secrets: NEVER commit ----
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.p12
+
+# ---- runtime data, databases, backups, email outbox ----
+data/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.dump
+
+# ---- generated per tunnel address (rebuild with chatgpt/make_action.py) ----
+chatgpt/openapi.json
+
+# ---- Python / tools ----
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+
+# ---- OS / editors ----
+.DS_Store
+.idea/
+.vscode/
+*.swp
